@@ -5,22 +5,18 @@ namespace StellarRampage;
 
 /// <summary>
 /// The player-controlled spaceship. Aggregates Weapon, Shield and ShipStats.
-/// Movement: left/right arrow keys (handled externally).
 /// </summary>
 public class PlayerShip : Entity
 {
     public ShipStats Stats  { get; private set; }
     public Weapon    Weapon { get; private set; }
     public Shield    Shield { get; private set; }
-
     private const float Speed = 260f;
-
     public PlayerShip(Vector2 startPosition)
     {
         Position = startPosition;
         Width    = 40;
         Height   = 40;
-
         Weapon = new Weapon();
         Shield = new Shield();
         Stats  = new ShipStats();
@@ -32,7 +28,6 @@ public class PlayerShip : Entity
         float dt = (float)gameTime.ElapsedGameTime.TotalSeconds;
         Position = new Vector2(Math.Max(Width / 2f, Position.X - Speed * dt), Position.Y);
     }
-
     public void MoveRight(GameTime gameTime, int screenWidth)
     {
         float dt = (float)gameTime.ElapsedGameTime.TotalSeconds;
@@ -69,10 +64,8 @@ public class PlayerShip : Entity
     public override void Draw(SpriteBatch spriteBatch, Texture2D pixel)
     {
         Color body = Shield.IsActive ? Color.DeepSkyBlue : Color.LimeGreen;
-
         int cx = (int)Position.X;
         int cy = (int)Position.Y;
-
         // Ship drawn as stacked rectangles forming a rocket silhouette (nose up)
         spriteBatch.Draw(pixel, new Rectangle(cx - 4,  cy - 30, 8,  14), body);   // tip
         spriteBatch.Draw(pixel, new Rectangle(cx - 12, cy - 17, 24, 14), body);   // mid

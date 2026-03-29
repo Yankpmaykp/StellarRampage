@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("StellarRampage")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+df59ef260b72eb5faa654305915c8e67fa0d8d3c")]
 [assembly: System.Reflection.AssemblyProductAttribute("StellarRampage")]
 [assembly: System.Reflection.AssemblyTitleAttribute("StellarRampage")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

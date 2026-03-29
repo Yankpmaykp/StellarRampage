@@ -32,3 +32,4 @@ E:\Programmin\StellarRampage\obj\Debug\net9.0\refint\StellarRampage.dll
 E:\Programmin\StellarRampage\obj\Debug\net9.0\StellarRampage.pdb
 E:\Programmin\StellarRampage\obj\Debug\net9.0\StellarRampage.genruntimeconfig.cache
 E:\Programmin\StellarRampage\obj\Debug\net9.0\ref\StellarRampage.dll
+E:\Programmin\StellarRampage\obj\Debug\net9.0\StellarRampage.sourcelink.json
