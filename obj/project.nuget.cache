@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "dgSpecHash": "3gLYlrY1Wks=",
+  "dgSpecHash": "Jcjzg6muDu0=",
   "success": true,
   "projectFilePath": "E:\\Programmin\\StellarRampage\\StellarRampage.csproj",
   "expectedPackageFiles": [
@@ -9,6 +9,7 @@
     "C:\\Users\\yankp\\.nuget\\packages\\monogame.library.openal\\1.24.3.2\\monogame.library.openal.1.24.3.2.nupkg.sha512",
     "C:\\Users\\yankp\\.nuget\\packages\\monogame.library.sdl\\2.32.2.1\\monogame.library.sdl.2.32.2.1.nupkg.sha512",
     "C:\\Users\\yankp\\.nuget\\packages\\nvorbis\\0.10.4\\nvorbis.0.10.4.nupkg.sha512",
+    "C:\\Users\\yankp\\.nuget\\packages\\stateless\\5.20.1\\stateless.5.20.1.nupkg.sha512",
     "C:\\Users\\yankp\\.nuget\\packages\\system.memory\\4.5.3\\system.memory.4.5.3.nupkg.sha512",
     "C:\\Users\\yankp\\.nuget\\packages\\system.valuetuple\\4.5.0\\system.valuetuple.4.5.0.nupkg.sha512",
     "C:\\Users\\yankp\\.nuget\\packages\\microsoft.netcore.app.ref\\9.0.13\\microsoft.netcore.app.ref.9.0.13.nupkg.sha512",

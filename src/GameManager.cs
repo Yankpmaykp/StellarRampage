@@ -1,10 +1,10 @@
+using System;
+using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
 
 namespace StellarRampage;
-
-public enum GameState { Tutorial, Playing, GameOver }
 
 /// <summary>
 /// Central orchestrator: owns all game objects, systems and game-state logic.
@@ -12,15 +12,22 @@ public enum GameState { Tutorial, Playing, GameOver }
 /// </summary>
 public class GameManager
 {
-    public GameState State { get; private set; } = GameState.Tutorial;
+    private readonly GameStateMachine _sm             = new();
+    private readonly TutorialPrompt   _tutorialPrompt = new();
+
+    public GameState State      => _sm.State;
+    /// <summary>True when a menu or pre-tutorial screen is active (blocks Escape-to-exit in Game1).</summary>
+    public bool      IsMenuOpen => _sm.IsInMenu || _sm.State == GameState.PreTutorial;
     public int       Score { get; private set; } = 0;
 
     // ── Game objects ──────────────────────────────────────────────────────────
-    private PlayerShip          _player          = null!;
-    private readonly List<EnemyShip>    _enemies = new();
-    private readonly List<Bullet>       _bullets = new();
-    private readonly List<Bomb>         _bombs   = new();
-    private readonly List<EnergyPickup> _pickups = new();
+    private PlayerShip               _player      = null!;
+    private readonly List<EnemyShip>  _enemies     = new();
+    private readonly List<Bullet>     _bullets     = new();
+    private readonly List<Bomb>       _bombs       = new();
+    private readonly List<EnergyPickup> _pickups   = new();
+    private readonly List<Laser>      _lasers      = new();
+    private readonly List<BombPickup> _bombPickups = new();
 
     // ── Systems ───────────────────────────────────────────────────────────────
     private UpgradeSystem   _upgradeSystem = null!;
@@ -60,50 +67,95 @@ public class GameManager
     {
         var keys = Keyboard.GetState();
 
-        // Upgrade menu has highest priority — it blocks everything else
-        if (_upgradeMenu.IsOpen)
+        // Pre-tutorial yes/no prompt
+        if (_sm.State == GameState.PreTutorial)
         {
-            _upgradeMenu.Update(gameTime);
+            _tutorialPrompt.Update();
+            if      (_tutorialPrompt.Answer == true)  _sm.Fire(GameTrigger.AcceptTutorial);
+            else if (_tutorialPrompt.Answer == false) _sm.Fire(GameTrigger.SkipTutorial);
             _prevKeys = keys;
             return;
         }
 
-        switch (State)
+        // Upgrade menu blocks everything (including during Tutorial step)
+        if (_upgradeMenu.IsOpen)
+        {
+            _upgradeMenu.Update(gameTime);
+            if (!_upgradeMenu.IsOpen && _sm.State == GameState.UpgradeMenu)
+                _sm.Fire(GameTrigger.CloseUpgradeMenu);
+            _prevKeys = keys;
+            return;
+        }
+
+        // Stats display
+        if (_sm.State == GameState.StatsDisplay)
+        {
+            bool close = (keys.IsKeyDown(Keys.H)     && !_prevKeys.IsKeyDown(Keys.H)) ||
+                         (keys.IsKeyDown(Keys.Escape) && !_prevKeys.IsKeyDown(Keys.Escape));
+            if (close) { _statsDisplay.Close(); _sm.Fire(GameTrigger.CloseStats); }
+            _prevKeys = keys;
+            return;
+        }
+
+        switch (_sm.State)
         {
             case GameState.Tutorial: UpdateTutorial(gameTime, keys); break;
             case GameState.Playing:  UpdatePlaying(gameTime, keys);  break;
             case GameState.GameOver: UpdateGameOver(keys);           break;
         }
-
         _prevKeys = keys;
     }
 
-    // ── Tutorial state ────────────────────────────────────────────────────────
+    // ── Tutorial ──────────────────────────────────────────────────────────────
 
     private void UpdateTutorial(GameTime gameTime, KeyboardState keys)
     {
         _tutorial.Update(gameTime, _bullets, _bombs);
         TickProjectiles(gameTime);
-
         if (_tutorial.IsComplete)
         {
-            // Clear tutorial leftovers and start the actual game
             _bullets.Clear();
             _bombs.Clear();
             _enemies.Clear();
-            State = GameState.Playing;
+            _sm.Fire(GameTrigger.StartGame);
             ScreenReader.Speak("¡La batalla comienza! ¡Buena suerte!", true);
         }
     }
 
-    // ── Playing state ─────────────────────────────────────────────────────────
+    // ── Playing ───────────────────────────────────────────────────────────────
 
     private void UpdatePlaying(GameTime gameTime, KeyboardState keys)
     {
-        // — Input — — — — — — — — — — — — — — — — — — — — — — — — — — — — — —
-        if (keys.IsKeyDown(Keys.Left))  _player.MoveLeft(gameTime, _sw);
-        if (keys.IsKeyDown(Keys.Right)) _player.MoveRight(gameTime, _sw);
+        float dt = (float)gameTime.ElapsedGameTime.TotalSeconds;
 
+        // — Movement (dash overrides normal movement) — — — — — — — — — — — — —
+        if (_player.Dodge.IsActive)
+        {
+            float dx = _player.Dodge.GetDashVelocityX() * dt;
+            _player.Position = new Vector2(
+                Math.Clamp(_player.Position.X + dx, _player.Width / 2f, _sw - _player.Width / 2f),
+                _player.Position.Y);
+        }
+        else
+        {
+            if (keys.IsKeyDown(Keys.Left))  _player.MoveLeft(gameTime, _sw);
+            if (keys.IsKeyDown(Keys.Right)) _player.MoveRight(gameTime, _sw);
+        }
+
+        // — Dodge (Z + movement direction) — — — — — — — — — — — — — — — — — —
+        if (keys.IsKeyDown(Keys.Z) && !_prevKeys.IsKeyDown(Keys.Z))
+        {
+            float dir = keys.IsKeyDown(Keys.Left)  ? -1f
+                      : keys.IsKeyDown(Keys.Right) ?  1f : 0f;
+            if (dir != 0f)
+            {
+                bool ok = _player.TryDodge(dir);
+                if (!ok) ScreenReader.Speak($"Esquiva en recarga: {_player.Dodge.RemainingCooldown:F0}s.", false);
+                else     ScreenReader.Speak("¡Esquiva!", false);
+            }
+        }
+
+        // — Weapons — — — — — — — — — — — — — — — — — — — — — — — — — — — — —
         if (keys.IsKeyDown(Keys.Space) && !_prevKeys.IsKeyDown(Keys.Space))
         {
             bool shift = keys.IsKeyDown(Keys.LeftShift) || keys.IsKeyDown(Keys.RightShift);
@@ -121,7 +173,6 @@ public class GameManager
                     ScreenReader.Speak("Recargando.", false);
             }
         }
-
         if (keys.IsKeyDown(Keys.Down) && !_prevKeys.IsKeyDown(Keys.Down))
             _player.TryReload();
 
@@ -129,19 +180,20 @@ public class GameManager
         {
             bool ok = _player.TryActivateShield();
             if (!ok && _player.Shield.IsOnCooldown)
-                ScreenReader.Speak($"Escudo en recarga: {_player.Shield.RemainingCooldown:F0} segundos.", false);
+                ScreenReader.Speak($"Escudo en recarga: {_player.Shield.RemainingCooldown:F0}s.", false);
         }
 
         if (keys.IsKeyDown(Keys.S) && !_prevKeys.IsKeyDown(Keys.S))
         {
             _upgradeMenu.Open();
-            return; // next Update will be caught by the menu guard above
+            _sm.Fire(GameTrigger.OpenUpgradeMenu);
+            return;
         }
 
         if (keys.IsKeyDown(Keys.H) && !_prevKeys.IsKeyDown(Keys.H))
         {
-            if (_statsDisplay.IsOpen) _statsDisplay.Close();
-            else                      _statsDisplay.Open();
+            _statsDisplay.Open();
+            _sm.Fire(GameTrigger.OpenStats);
         }
 
         // — Player — — — — — — — — — — — — — — — — — — — — — — — — — — — — — —
@@ -153,19 +205,51 @@ public class GameManager
         foreach (var e in _enemies)
         {
             e.Update(gameTime);
-            if (e.ShouldFire()) _bullets.Add(e.CreateBullet());
-            if (e.IsAlive && e.CollidesWith(_player))
+
+            // Penalty for enemies that slip past the bottom
+            if (e.ReachedBottom && !_player.Shield.IsActive && !_player.Dodge.IsActive)
+            {
+                _player.TakeDamage(30f);
+                ScreenReader.Speak("¡Nave enemiga escapó! ¡Daño recibido!", false);
+            }
+
+            if (e.IsAlive && e.CollidesWith(_player)
+                && !_player.Shield.IsActive && !_player.Dodge.IsActive)
             {
                 _player.TakeDamage(25f);
                 e.Kill();
             }
+
+            var atk = e.PollAttack();
+            switch (atk)
+            {
+                case AttackType.Bullet:
+                    _bullets.Add(e.CreateBullet());
+                    break;
+                case AttackType.Spread:
+                    _bullets.AddRange(e.CreateBulletSpread());
+                    ScreenReader.Speak("¡Lluvia de balas!", false);
+                    break;
+                case AttackType.Laser:
+                    _lasers.Add(new Laser(e.Position.X, e.LaserDamage, _sh));
+                    ScreenReader.Speak("¡Rayo enemigo! ¡Esquiva!", false);
+                    break;
+            }
         }
         _enemies.RemoveAll(e => !e.IsAlive);
 
-        // — Projectiles — — — — — — — — — — — — — — — — — — — — — — — — — — —
+        // — Projectiles & lasers — — — — — — — — — — — — — — — — — — — — — — —
         TickProjectiles(gameTime);
         ResolveBulletCollisions();
         ResolveBombCollisions();
+
+        foreach (var laser in _lasers)
+        {
+            laser.Update(gameTime);
+            if (laser.TryHitPlayer(_player) && !_player.Shield.IsActive && !_player.Dodge.IsActive)
+                _player.TakeDamage(laser.Damage);
+        }
+        _lasers.RemoveAll(l => !l.IsAlive);
 
         // — Pickups — — — — — — — — — — — — — — — — — — — — — — — — — — — — —
         foreach (var p in _pickups)
@@ -180,17 +264,30 @@ public class GameManager
         }
         _pickups.RemoveAll(p => !p.IsAlive);
 
-        // — Game over check — — — — — — — — — — — — — — — — — — — — — — — — —
+        foreach (var bp in _bombPickups)
+        {
+            bp.Update(gameTime);
+            if (bp.IsAlive && bp.CollidesWith(_player))
+            {
+                _player.Stats.BombsRemaining =
+                    Math.Min(_player.Stats.BombsRemaining + bp.BombCount, _player.Stats.MaxBombs);
+                bp.Kill();
+                ScreenReader.Speak("¡Bomba extra recogida!", false);
+            }
+        }
+        _bombPickups.RemoveAll(bp => !bp.IsAlive);
+
+        // — Game over — — — — — — — — — — — — — — — — — — — — — — — — — — — —
         if (!_player.Stats.IsAlive)
         {
-            State = GameState.GameOver;
+            _sm.Fire(GameTrigger.PlayerDied);
             ScreenReader.Speak(
                 $"Has sido derrotado. Puntuación final: {Score}. Presiona Enter para reiniciar.",
                 true);
         }
     }
 
-    // ── Game-over state ───────────────────────────────────────────────────────
+    // ── Game-over ─────────────────────────────────────────────────────────────
 
     private void UpdateGameOver(KeyboardState keys)
     {
@@ -204,9 +301,11 @@ public class GameManager
         _bullets.Clear();
         _bombs.Clear();
         _pickups.Clear();
+        _lasers.Clear();
+        _bombPickups.Clear();
         Score = 0;
-        BuildObjects();          // recreate everything fresh
-        State = GameState.Playing;
+        BuildObjects();
+        _sm.Fire(GameTrigger.Restart);
         ScreenReader.Speak("¡Juego reiniciado! ¡Buena suerte!", true);
     }
 
@@ -226,22 +325,35 @@ public class GameManager
         {
             if (!bullet.IsAlive) continue;
 
-            if (!bullet.EnemyFired)          // player's bullet → hits enemies
+            if (!bullet.EnemyFired)
             {
+                // Try to intercept a breakable enemy bullet first
+                bool intercepted = false;
+                foreach (var other in _bullets)
+                {
+                    if (!other.IsAlive || !other.EnemyFired || !other.IsBreakable) continue;
+                    if (!bullet.CollidesWith(other)) continue;
+                    bullet.Kill();
+                    other.Kill();
+                    ScreenReader.Speak("¡Proyectil destruido!", false);
+                    intercepted = true;
+                    break;
+                }
+                if (intercepted) continue;
+
                 foreach (var enemy in _enemies)
                 {
-                    if (!enemy.IsAlive) continue;
-                    if (!bullet.CollidesWith(enemy)) continue;
-
+                    if (!enemy.IsAlive || !bullet.CollidesWith(enemy)) continue;
                     enemy.TakeDamage(bullet.Damage);
                     bullet.Kill();
                     if (!enemy.IsAlive) OnEnemyKilled(enemy);
                     break;
                 }
             }
-            else                             // enemy's bullet → hits player
+            else
             {
-                if (!_player.Shield.IsActive && bullet.CollidesWith(_player))
+                if (!_player.Shield.IsActive && !_player.Dodge.IsActive
+                    && bullet.CollidesWith(_player))
                 {
                     _player.TakeDamage(bullet.Damage);
                     bullet.Kill();
@@ -257,9 +369,7 @@ public class GameManager
             if (!bomb.IsAlive) continue;
             foreach (var enemy in _enemies)
             {
-                if (!enemy.IsAlive) continue;
-                if (!bomb.CollidesWith(enemy)) continue;
-
+                if (!enemy.IsAlive || !bomb.CollidesWith(enemy)) continue;
                 ExplodeBomb(bomb);
                 bomb.Kill();
                 break;
@@ -275,7 +385,6 @@ public class GameManager
             if (!enemy.IsAlive) continue;
             float dist = Vector2.Distance(bomb.Position, enemy.Position);
             if (dist > bomb.ExplosionRadius) continue;
-
             float mult = 1f - dist / bomb.ExplosionRadius * 0.5f;
             enemy.TakeDamage((int)(bomb.Damage * mult));
             if (!enemy.IsAlive) OnEnemyKilled(enemy);
@@ -285,7 +394,10 @@ public class GameManager
     private void OnEnemyKilled(EnemyShip enemy)
     {
         Score += enemy.ScoreValue;
-        if (Rng.NextDouble() < 0.75)
+        double roll = Rng.NextDouble();
+        if (roll < 0.06)
+            _bombPickups.Add(new BombPickup(enemy.Position));
+        else if (roll < 0.75)
             _pickups.Add(new EnergyPickup(enemy.Position, enemy.EnergyDrop));
     }
 
@@ -293,31 +405,35 @@ public class GameManager
 
     public void Draw(SpriteBatch spriteBatch, Texture2D pixel, SpriteFont font)
     {
-        // World objects (always visible)
-        foreach (var p in _pickups)  p.Draw(spriteBatch, pixel);
-        foreach (var e in _enemies)  e.Draw(spriteBatch, pixel);
-        foreach (var b in _bullets)  b.Draw(spriteBatch, pixel);
-        foreach (var b in _bombs)    b.Draw(spriteBatch, pixel);
+        if (_sm.State == GameState.PreTutorial)
+        {
+            _tutorialPrompt.Draw(spriteBatch, pixel, font, _sw, _sh);
+            return;
+        }
+
+        // Lasers drawn first (behind ships)
+        foreach (var l in _lasers) l.Draw(spriteBatch, pixel);
+
+        foreach (var p  in _pickups)     p.Draw(spriteBatch, pixel);
+        foreach (var bp in _bombPickups) bp.Draw(spriteBatch, pixel);
+        foreach (var e  in _enemies)     e.Draw(spriteBatch, pixel);
+        foreach (var b  in _bullets)     b.Draw(spriteBatch, pixel);
+        foreach (var b  in _bombs)       b.Draw(spriteBatch, pixel);
         _player.Draw(spriteBatch, pixel);
 
-        // Tutorial overlay (draws its own text panel and dummy targets)
-        if (State == GameState.Tutorial)
+        if (_sm.State == GameState.Tutorial)
             _tutorial.Draw(spriteBatch, pixel, font, _sw, _sh);
 
-        // HUD (always drawn during Tutorial and Playing)
-        if (State != GameState.GameOver)
+        if (_sm.State != GameState.GameOver)
             DrawHUD(spriteBatch, pixel, font);
 
-        // Upgrade menu overlay
-        if (_upgradeMenu.IsOpen)
+        if (_sm.State == GameState.UpgradeMenu || _upgradeMenu.IsOpen)
             _upgradeMenu.Draw(spriteBatch, pixel, font, _sw, _sh);
 
-        // Stats overlay
-        if (_statsDisplay.IsOpen)
+        if (_sm.State == GameState.StatsDisplay)
             _statsDisplay.Draw(spriteBatch, pixel, font, _sw, _sh);
 
-        // Game over overlay
-        if (State == GameState.GameOver)
+        if (_sm.State == GameState.GameOver)
             DrawGameOver(spriteBatch, pixel, font);
     }
 
@@ -329,7 +445,8 @@ public class GameManager
         float hpRatio = _player.Stats.CurrentHealth / _player.Stats.MaxHealth;
         spriteBatch.Draw(pixel, new Rectangle(8, y, 180, 14), Color.DarkRed);
         spriteBatch.Draw(pixel, new Rectangle(8, y, (int)(180 * hpRatio), 14), Color.LimeGreen);
-        spriteBatch.DrawString(font, $"HP {(int)_player.Stats.CurrentHealth}/{(int)_player.Stats.MaxHealth}",
+        spriteBatch.DrawString(font,
+            $"HP {(int)_player.Stats.CurrentHealth}/{(int)_player.Stats.MaxHealth}",
             new Vector2(10, y - 1), Color.White);
 
         // Ammo
@@ -339,24 +456,50 @@ public class GameManager
         spriteBatch.DrawString(font, ammo, new Vector2(200, y), Color.Yellow);
 
         // Bombs
-        spriteBatch.DrawString(font, $"Bombas: {_player.Stats.BombsRemaining}", new Vector2(380, y), Color.OrangeRed);
+        spriteBatch.DrawString(font, $"Bombas: {_player.Stats.BombsRemaining}",
+            new Vector2(380, y), Color.OrangeRed);
 
         // Score
         spriteBatch.DrawString(font, $"Pts: {Score}", new Vector2(500, y), Color.White);
 
         // Energy
-        spriteBatch.DrawString(font, $"Energía: {_player.Stats.UpgradePoints}", new Vector2(640, y), Color.Cyan);
+        spriteBatch.DrawString(font, $"Energía: {_player.Stats.UpgradePoints}",
+            new Vector2(640, y), Color.Cyan);
 
-        // Shield indicator
+        // Shield status
         if (_player.Shield.IsActive)
-            spriteBatch.DrawString(font, "ESCUDO ACTIVO", new Vector2(340, _sh - 42), Color.DeepSkyBlue);
+            spriteBatch.DrawString(font, "ESCUDO ACTIVO",
+                new Vector2(340, _sh - 42), Color.DeepSkyBlue);
         else if (_player.Shield.IsOnCooldown)
             spriteBatch.DrawString(font, $"Escudo: {_player.Shield.RemainingCooldown:F1}s",
                 new Vector2(340, _sh - 42), Color.SlateGray);
 
-        // Wave indicator (Playing only)
-        if (State == GameState.Playing)
-            spriteBatch.DrawString(font, $"Oleada {_waveManager.WaveNumber}", new Vector2(8, _sh - 42), Color.DimGray);
+        // Dodge status
+        if (_player.Dodge.IsActive)
+            spriteBatch.DrawString(font, "¡ESQUIVANDO!",
+                new Vector2(550, _sh - 42), Color.Gold);
+        else if (_player.Dodge.IsOnCooldown)
+            spriteBatch.DrawString(font, $"Esquiva: {_player.Dodge.RemainingCooldown:F1}s",
+                new Vector2(550, _sh - 42), Color.SlateGray);
+
+        // Wave
+        if (_sm.State == GameState.Playing)
+            spriteBatch.DrawString(font, $"Oleada {_waveManager.WaveNumber}",
+                new Vector2(8, _sh - 42), Color.DimGray);
+
+        // Boss health bar (prominent, at the top)
+        var boss = _enemies.Find(e => e.Type == EnemyType.Boss && e.IsAlive);
+        if (boss != null)
+        {
+            float ratio = boss.Health / boss.MaxHealth;
+            spriteBatch.Draw(pixel, new Rectangle(100, 8, 600, 16), Color.DarkRed);
+            spriteBatch.Draw(pixel, new Rectangle(100, 8, (int)(600 * ratio), 16),
+                new Color(180, 0, 200));
+            string bossText = $"JEFE: {(int)boss.Health}/{(int)boss.MaxHealth}";
+            Vector2 bs = font.MeasureString(bossText);
+            spriteBatch.DrawString(font, bossText,
+                new Vector2(400 - bs.X / 2f, 9), Color.White);
+        }
     }
 
     private void DrawGameOver(SpriteBatch spriteBatch, Texture2D pixel, SpriteFont font)

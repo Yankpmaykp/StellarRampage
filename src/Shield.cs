@@ -15,10 +15,8 @@ public class Shield
     public bool  IsOnCooldown     => _cooldownTimer > 0f;
     public float RemainingCooldown => _cooldownTimer;
     public float RemainingDuration => _activeTimer;
-
     private float _activeTimer   = 0f;
     private float _cooldownTimer = 0f;
-
     public bool Activate()
     {
         if (IsActive || IsOnCooldown) return false;
@@ -30,7 +28,6 @@ public class Shield
     public void Update(GameTime gameTime)
     {
         float dt = (float)gameTime.ElapsedGameTime.TotalSeconds;
-
         if (IsActive)
         {
             _activeTimer -= dt;

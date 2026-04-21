@@ -12,16 +12,12 @@ namespace StellarRampage;
 public class UpgradeMenu
 {
     private const int UpgradeCount = 4;
-
     private readonly UpgradeSystem _system;
     private bool         _isOpen        = false;
     private int          _selectedIndex = 0;
     private KeyboardState _prevKeys;
-
     public bool IsOpen => _isOpen;
-
     public UpgradeMenu(UpgradeSystem system) => _system = system;
-
     public void Open()
     {
         _isOpen        = true;
@@ -33,40 +29,31 @@ public class UpgradeMenu
             true);
         AnnounceSelected();
     }
-
     public void Close()
     {
         _isOpen = false;
         ScreenReader.Speak("Menú de mejoras cerrado.", true);
     }
-
     public void Update(GameTime gameTime)
     {
         if (!_isOpen) return;
-
         var keys = Keyboard.GetState();
-
         if (keys.IsKeyDown(Keys.Up) && !_prevKeys.IsKeyDown(Keys.Up))
         {
             _selectedIndex = (_selectedIndex - 1 + UpgradeCount) % UpgradeCount;
             AnnounceSelected();
         }
-
         if (keys.IsKeyDown(Keys.Down) && !_prevKeys.IsKeyDown(Keys.Down))
         {
             _selectedIndex = (_selectedIndex + 1) % UpgradeCount;
             AnnounceSelected();
         }
-
         if (keys.IsKeyDown(Keys.Enter) && !_prevKeys.IsKeyDown(Keys.Enter))
             TryPurchase();
-
         if (keys.IsKeyDown(Keys.Escape) && !_prevKeys.IsKeyDown(Keys.Escape))
             Close();
-
         _prevKeys = keys;
     }
-
     private void AnnounceSelected()
     {
         var  type    = (UpgradeType)_selectedIndex;
@@ -94,7 +81,6 @@ public class UpgradeMenu
     public void Draw(SpriteBatch spriteBatch, Texture2D pixel, SpriteFont font, int sw, int sh)
     {
         if (!_isOpen) return;
-
         // Dark overlay
         spriteBatch.Draw(pixel, new Rectangle(0, 0, sw, sh), new Color(0, 0, 0, 190));
 
@@ -132,7 +118,6 @@ public class UpgradeMenu
         spriteBatch.DrawString(font, "↑↓: navegar  |  Enter: mejorar  |  Escape: cerrar",
             new Vector2(px + 14, py + ph - 22), Color.DarkGray);
     }
-
     private static void DrawBorder(SpriteBatch sb, Texture2D px, int x, int y, int w, int h, Color c)
     {
         sb.Draw(px, new Rectangle(x,         y,         w, 2), c);

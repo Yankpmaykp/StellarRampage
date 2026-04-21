@@ -12,7 +12,8 @@ public class Game1 : Game
     private Texture2D  _pixel = null!;
     private SpriteFont _font  = null!;
 
-    private GameManager _gameManager = null!;
+    private GameManager    _gameManager = null!;
+    private KeyboardState  _prevKeys;
 
     private const int ScreenWidth  = 800;
     private const int ScreenHeight = 600;
@@ -26,7 +27,7 @@ public class Game1 : Game
         };
 
         Content.RootDirectory = "Content";
-        IsMouseVisible        = false;
+        IsMouseVisible        = true;
         Window.Title          = "Stellar Rampage";
     }
 
@@ -48,19 +49,18 @@ public class Game1 : Game
 
         _gameManager = new GameManager(ScreenWidth, ScreenHeight);
     }
-
     protected override void Update(GameTime gameTime)
     {
-        if (Keyboard.GetState().IsKeyDown(Keys.Escape))
+        var keys = Keyboard.GetState();
+        if (keys.IsKeyDown(Keys.Escape) && !_prevKeys.IsKeyDown(Keys.Escape) && !_gameManager.IsMenuOpen)
         {
             ScreenReader.Uninitialize();
             Exit();
         }
-
+        _prevKeys = keys;
         _gameManager.Update(gameTime);
         base.Update(gameTime);
     }
-
     protected override void Draw(GameTime gameTime)
     {
         GraphicsDevice.Clear(Color.Black);
